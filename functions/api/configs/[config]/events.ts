@@ -68,21 +68,21 @@ export const onRequestGet = async (context: {
   const demoEvents = [
     {
       eventId: 0,
-      particleCount: 13,
+      particleCount: 14,
       trackerHitCount: 40,
       calorimeterCellCount: 14,
       trackCount: 4,
     },
     {
       eventId: 1,
-      particleCount: 13,
+      particleCount: 14,
       trackerHitCount: 40,
       calorimeterCellCount: 14,
       trackCount: 4,
     },
     {
       eventId: 2,
-      particleCount: 13,
+      particleCount: 14,
       trackerHitCount: 40,
       calorimeterCellCount: 14,
       trackCount: 4,

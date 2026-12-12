@@ -80,7 +80,7 @@ Particle Trace adheres strictly to scientific correctness and CERN ColliderML co
 - **3D Scientific Visualization:** Three.js, React Three Fiber (`@react-three/fiber`), Drei (`@react-three/drei`)
 - **Scientific Charting:** Apache ECharts, `echarts-for-react`
 - **Data Pipeline:** Python 3.10+, Pydantic v2, NetworkX, Polars/PyArrow, Boto3, Pytest
-- **API & Cloud Hosting:** Cloudflare Pages Functions with optional Cloudflare R2 bucket binding
+- **API & Cloud Hosting:** Cloudflare Workers with static assets; optional R2 support for larger datasets
 
 ---
 
@@ -164,28 +164,9 @@ Verifies formatters, PDG resolution, tracker tables, calorimeter contribution su
 
 ---
 
-## Cloudflare Pages and R2 Deployment
+## Cloudflare Workers Deployment
 
-1. **Create an R2 Bucket:**
-   ```bash
-   npx wrangler r2 bucket create particle-trace-data
-   ```
-2. **Publish Processed Data:**
-   Configure `.env` with R2 credentials and run:
-   ```bash
-   .venv/bin/python3 -m particle_trace.cli publish --target-dir ./data/processed
-   ```
-3. **Configure Pages Binding in `wrangler.toml` or Cloudflare Dashboard:**
-   ```toml
-   [[r2_buckets]]
-   binding = "R2_BUCKET"
-   bucket_name = "particle-trace-data"
-   ```
-4. **Deploy Application:**
-   ```bash
-   pnpm build
-   npx wrangler pages deploy apps/web/dist
-   ```
+The demo deploys as a Worker with static assets and does not require R2. Connect the GitHub repository in Cloudflare Workers Builds, set root directory to `/`, build command to `pnpm build`, and deploy command to `pnpm run deploy`. The Worker name must match `particle-trace` in `wrangler.jsonc`. See [the deployment guide](docs/DEPLOYMENT.md) for details.
 
 ---
 

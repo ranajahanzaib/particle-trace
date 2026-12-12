@@ -12,8 +12,14 @@
   "homepage": "https://github.com/ranajahanzaib/particle-trace#readme",
   "scripts": {
     "dev": "(cd apps/web && ./node_modules/.bin/vite)",
-    "build": "(cd apps/web && ./node_modules/.bin/tsc && ./node_modules/.bin/vite build)",
+    "build": "(cd apps/web && ./node_modules/.bin/tsc && ./node_modules/.bin/vite build) && pnpm run cf:typecheck",
     "test": "(cd apps/web && ./node_modules/.bin/vitest run)",
+    "dev:worker": "wrangler dev",
+    "preview": "pnpm build && wrangler dev",
+    "deploy": "wrangler deploy",
+    "cf:typegen": "wrangler types --no-include-runtime",
+    "cf:typecheck": "(cd apps/web && ./node_modules/.bin/tsc --project ../../tsconfig.worker.json)",
+    "typecheck": "(cd apps/web && ./node_modules/.bin/tsc --noEmit) && pnpm run cf:typecheck",
     "test:pipeline": "PYTHONPATH=pipeline/src .venv/bin/pytest pipeline/tests",
     "pipeline:fixtures": "PYTHONPATH=pipeline/src .venv/bin/python3 scripts/generate_demo_data.py",
     "pipeline:validate": "PYTHONPATH=pipeline/src .venv/bin/python3 -m particle_trace.cli validate --target-dir data/fixtures"
@@ -21,5 +27,9 @@
   "packageManager": "pnpm@10.6.3",
   "engines": {
     "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "wrangler": "^4.171.0"
   }
 }
