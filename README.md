@@ -11,6 +11,8 @@
 
 Built for physicists, students, scientific software engineers, and machine learning researchers exploring open data from CERN, Particle Trace connects truth-level particles, tracker measurements, calorimeter energy deposits, reconstructed tracks, and decay ancestry into a synchronized, interactive workspace.
 
+**Live Preview / Demo:** [particle-trace.r4na.workers.dev](https://particle-trace.r4na.workers.dev)
+
 ---
 
 ## The Core Investigation Workflow
