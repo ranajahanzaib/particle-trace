@@ -7,6 +7,7 @@ Supports:
 """
 
 import math
+import os
 import random
 from typing import Any, Dict, List, Optional
 from particle_trace.config import PipelineConfig
@@ -20,34 +21,107 @@ class DatasetLoader:
         self.config = config or PipelineConfig()
 
     def load_events(self, max_events: Optional[int] = None) -> List[Dict[str, Any]]:
-        """Load collision events across required object tables."""
-        count = max_events or self.config.max_events
+        """Load a bounded genuine event sample through the official ColliderML API.
 
-        # 1. Attempt ColliderML library loading
+        Synthetic data is intentionally available only through
+        ``generate_synthetic_events``; ingestion must never silently label it
+        as an authoritative dataset sample.
+        """
+        count = max_events if max_events is not None else self.config.max_events
+        if count < 1:
+            raise ValueError("max_events must be at least 1")
+
+        # ColliderML separates bounded shard download from table loading. Keep
+        # raw files outside the repository in the configurable cache location.
+        os.environ.setdefault(
+            "COLLIDERML_DATA_DIR", str(self.config.cache_dir.expanduser())
+        )
+
         try:
-            import colliderml  # type: ignore
-            frames = colliderml.load(
-                self.config.configuration_name,
-                tables=self.config.tables,
-                max_events=count,
-            )
-            return self._normalize_colliderml_frames(frames)
-        except ImportError:
-            pass
-        except Exception:
-            pass
+            from colliderml.core import collect_tables, load_tables  # type: ignore
+            from colliderml.core.hf_download import DownloadSpec, download_config
+        except ImportError as exc:
+            raise RuntimeError(
+                "ColliderML is required for real ingestion. Install the pipeline's "
+                "'full' extra; use generate-fixtures for synthetic demo data."
+            ) from exc
 
-        # 2. Fallback to generating physically consistent deterministic synthetic events
-        # Clearly marked as synthetic in source metadata
-        return self.generate_synthetic_events(count)
+        for table in self.config.tables:
+            download_config(
+                DownloadSpec(
+                    dataset_id=self.config.dataset_name,
+                    config=f"{self.config.channel}_{self.config.pileup}_{table}",
+                    split=self.config.split,
+                    max_events=count,
+                ),
+                out_dir=self.config.cache_dir,
+            )
+        tables = load_tables(
+            {
+                "dataset_id": self.config.dataset_name,
+                "channels": self.config.channel,
+                "pileup": self.config.pileup,
+                "objects": self.config.tables,
+                "split": self.config.split,
+                "lazy": False,
+                "max_events": count,
+                "data_dir": str(self.config.cache_dir.expanduser()),
+            }
+        )
+        frames = collect_tables(tables)
+        return self._normalize_colliderml_frames(frames)
 
     def _normalize_colliderml_frames(self, frames: Any) -> List[Dict[str, Any]]:
         """Convert ColliderML / Polars / PyArrow table frames into raw event dicts."""
-        # Implementation for ColliderML tabular objects
+        # Tables are event-row frames with list columns. Convert each event row
+        # into one record per collection and left-join by the authoritative id.
         events_dict: Dict[int, Dict[str, Any]] = {}
-        # Parse particles, tracker_hits, calo_hits, tracks from frames
-        # Left-join logic preserving events even if some tables have 0 rows
-        return list(events_dict.values())
+        table_names = {
+            "particles": "particles",
+            "tracker_hits": "tracker_hits",
+            "calo_hits": "calo_hits",
+            "tracks": "tracks",
+        }
+        for table_name, collection_name in table_names.items():
+            frame = frames.get(table_name) if isinstance(frames, dict) else None
+            if frame is None:
+                continue
+            rows = frame.to_dicts() if hasattr(frame, "to_dicts") else frame
+            for row in rows:
+                event_id = int(row["event_id"])
+                event = events_dict.setdefault(
+                    event_id,
+                    {"event_id": event_id, "particles": [], "tracker_hits": [], "calo_hits": [], "tracks": []},
+                )
+                event[collection_name] = self._unpack_event_row(row)
+
+        if not events_dict:
+            raise ValueError("ColliderML returned no event records for the requested sample")
+        if "particles" not in frames:
+            raise ValueError("ColliderML sample is missing the required particles table")
+        return [events_dict[event_id] for event_id in sorted(events_dict)]
+
+    @staticmethod
+    def _unpack_event_row(row: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Unzip a list-valued event row into per-object dictionaries."""
+        columns = {key: value for key, value in row.items() if key != "event_id"}
+        list_columns = [value for value in columns.values() if isinstance(value, (list, tuple))]
+        if not list_columns:
+            return [columns]
+        lengths = {len(values) for values in list_columns}
+        if len(lengths) != 1:
+            raise ValueError(
+                f"Misaligned object columns for event {row.get('event_id')}: "
+                f"lengths={sorted(lengths)}"
+            )
+        size = next(iter(lengths))
+        return [
+            {
+                key: (value[index] if isinstance(value, (list, tuple)) else value)
+                for key, value in columns.items()
+            }
+            for index in range(size)
+        ]
 
     def generate_synthetic_events(self, count: int = 3) -> List[Dict[str, Any]]:
         """Generate deterministic, physically coherent synthetic collision events.

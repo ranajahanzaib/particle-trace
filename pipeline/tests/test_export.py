@@ -1,8 +1,11 @@
 """Tests for bundle serialization, export, and round-trip parsing."""
 
+import gzip
 import json
+from argparse import Namespace
 from pathlib import Path
 from particle_trace.config import PipelineConfig
+from particle_trace.cli import validate_command
 from particle_trace.dataset import DatasetLoader
 from particle_trace.export import export_configuration_bundle
 from particle_trace.normalization import normalize_event
@@ -28,14 +31,14 @@ def test_export_roundtrip(tmp_path: Path):
         configuration_name=config.configuration_name,
         channel=config.channel,
         pileup=config.pileup,
-        compress_events=False,
+        compress_events=True,
     )
 
     assert manifest.eventCount == 2
-    event_file = config.output_dir / "ttbar_pu0" / "events" / "0.json"
+    event_file = config.output_dir / "ttbar_pu0" / "events" / "0.json.gz"
     assert event_file.exists()
 
-    with open(event_file, "r", encoding="utf-8") as f:
+    with gzip.open(event_file, "rt", encoding="utf-8") as f:
         loaded_dict = json.load(f)
 
     # Validate that schema parses back correctly
@@ -47,3 +50,5 @@ def test_export_roundtrip(tmp_path: Path):
     first_pid = bundle_loaded.particles[0].particle_id
     assert isinstance(first_pid, str)
     assert len(first_pid) >= 16  # >= 10^15
+
+    assert validate_command(Namespace(target_dir=config.output_dir)) == 0

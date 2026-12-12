@@ -130,15 +130,25 @@ Open `http://localhost:3000` (or `http://localhost:4173`) in your browser.
 
 The Python processing pipeline (`pipeline/src/particle_trace`) provides reproducible commands for generating fixtures, ingesting events, validating bundles, and publishing to Cloudflare R2:
 
+Install the optional ColliderML data loader before real ingestion:
+
+```bash
+.venv/bin/pip install -e 'pipeline[full]'
+```
+
+The `ingest` command downloads only the shards needed to cover the requested event limit, for each object table, using the official ColliderML downloader. It stores raw files under `PARTICLE_TRACE_CACHE_DIR` (default: `.cache/colliderml`) and fails clearly if real data cannot be retrieved. Synthetic events are generated only by the separate `generate-fixtures` command; they are never substituted into an ingestion run.
+
 ```bash
 # Generate deterministic demo fixtures
 .venv/bin/python3 -m particle_trace.cli generate-fixtures --channel ttbar --pileup pu0 --events 3
 
-# Ingest and normalize collision events
-.venv/bin/python3 -m particle_trace.cli ingest --channel ttbar --pileup pu0 --events 20 --output-dir ./data/processed
+# Ingest and normalize a bounded real sample
+PARTICLE_TRACE_CACHE_DIR="$HOME/.cache/particle-trace/colliderml" \
+  PYTHONPATH=pipeline/src .venv/bin/python3 -m particle_trace.cli ingest \
+  --channel ttbar --pileup pu0 --events 10 --output-dir ./data/processed --compress
 
-# Validate data integrity & generate diagnostics report
-.venv/bin/python3 -m particle_trace.cli validate --target-dir ./data/fixtures
+# Validate compressed or uncompressed event bundles
+PYTHONPATH=pipeline/src .venv/bin/python3 -m particle_trace.cli validate --target-dir ./data/processed
 
 # Publish processed bundles to Cloudflare R2
 .venv/bin/python3 -m particle_trace.cli publish --target-dir ./data/processed --bucket particle-trace-data
@@ -147,6 +157,10 @@ The Python processing pipeline (`pipeline/src/particle_trace`) provides reproduc
 ---
 
 ## Testing Suite
+
+### Real Sample Validation
+
+A one-event `ttbar_pu0` ingestion was run against ColliderML Release 1. It produced an application-readable compressed bundle (1,846 particles, 1,636 tracker hits, 9,472 calorimeter cells, and 18 tracks); bundle validation reported zero errors. The sample contained 80 orphan-parent warnings, so ancestry is limited to parent records present in the selected particle collection. Those references are retained and reported, not filled with inferred particles. For this sample, `track.hit_ids` passed both row-bound and majority-particle checks; this validation is event-data evidence and does not establish semantics for every configuration.
 
 ### Python Pipeline Tests (100% Passing)
 
