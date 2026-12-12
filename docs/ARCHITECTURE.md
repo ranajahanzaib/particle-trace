@@ -111,21 +111,21 @@ Parent relationships are resolved using `parent_id` (with `-1` indicating a prim
               ┌──────────────┴──────────────┐
               ▼                             ▼
 +---------------------------+ +-----------------------------+
-| Cloudflare R2 Storage     | | Local Fixtures / Static     |
-| - colliderml-release-1/   | | - data/fixtures/            |
-|   manifest.json           | | - apps/web/public/data/     |
-|   [config]/manifest.json  | |   (Instant offline demo)    |
+| Optional Cloudflare R2    | | Bundled Static Assets       |
+| - colliderml-release-1/   | | - apps/web/public/data/     |
+|   manifest.json           | |   (Demo events + UI bundle) |
+|   [config]/manifest.json  | |                             |
 |   [config]/events/*.json  | |                             |
 +---------------------------+ +-----------------------------+
               │                             │
               ▼                             ▼
 +-----------------------------------------------------------+
-|        Cloudflare Pages Functions API (`/api/*`)          |
+|             Cloudflare Worker (`/api/*`)                  |
 |  - `/api/health`: Service & storage backend status        |
 |  - `/api/manifest`: Dataset & configuration metadata      |
 |  - `/api/configs/:config/events`: Paginated event index   |
 |  - `/api/configs/:config/events/:id`: Event bundle        |
-|  (Automatic graceful fallback to local fixtures)          |
+|  (Demo event bundles served from Worker static assets)    |
 +-----------------------------------------------------------+
                              │
                              ▼

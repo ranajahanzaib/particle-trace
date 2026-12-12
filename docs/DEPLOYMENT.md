@@ -1,191 +1,63 @@
-# Particle Trace — Cloudflare Pages & R2 Deployment Guide
+# Cloudflare Workers Deployment
 
-This guide details the step-by-step procedure for deploying Particle Trace to Cloudflare Pages with an R2 storage binding for ColliderML Release 1 event bundles.
+Particle Trace deploys as one Cloudflare Worker with static assets. The Vite build is uploaded from `apps/web/dist`; the Worker handles `/api/*` and serves the bundled demo event files through the `ASSETS` binding. This demo configuration needs no R2 bucket, D1 database, secrets, or paid Cloudflare product.
 
----
+## Connect the repository
 
-## Architecture Overview
+1. Push this repository to GitHub and open **Workers & Pages** in the Cloudflare dashboard.
+2. Choose **Create application** → **Worker** → **Connect to Git** and select this repository.
+3. Set the production branch (usually `main`) and the following build settings:
 
-- **Frontend & Static Hosting:** Cloudflare Pages (serving `apps/web/dist`)
-- **API Endpoints:** Cloudflare Pages Functions (`functions/api/`)
-- **Event Storage:** Cloudflare R2 bucket (`particle-trace-data`)
-- **Data Ingestion:** Local/CI Python pipeline (`pipeline/`)
+   | Setting | Value |
+   | --- | --- |
+   | Root directory | `/` |
+   | Build command | `pnpm build` |
+   | Deploy command | `pnpm run deploy` |
+
+4. Confirm the Worker name is `particle-trace`, matching `name` in `wrangler.jsonc`. Workers Builds requires the dashboard Worker name and Wrangler `name` to match.
+5. Save and deploy. Later pushes to the configured branch build and deploy automatically.
+
+The build command type-checks and builds the frontend and Worker entry point. The deploy command runs Wrangler, which reads the checked-in `wrangler.jsonc` for the Worker entry point, static assets directory, and routing rules. Do not set an output directory in the dashboard; this is a Worker deployment, not a Pages project.
+
+## Local preview
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm run preview
+```
+
+Wrangler serves the Worker locally at `http://localhost:8787`. To deploy from a local machine instead of Git integration, run `pnpm run deploy` after `pnpm build` and authenticate with `pnpm exec wrangler login`.
+
+## Demo data and larger datasets
+
+The repo contains three demo events in `apps/web/public/data/`. They are copied into `apps/web/dist/data/` by Vite and shipped as Worker static assets, so the public demo works without provisioning storage.
+
+For larger processed datasets, the API handlers still support an R2 binding named `R2_BUCKET`. That is an optional extension: create and bind a bucket in `wrangler.jsonc`, upload files under `colliderml-release-1/`, then redeploy. R2 is not part of the default free-tier demo setup.
+
+## Check the deployment
+
+After the first deployment, open the `workers.dev` URL and check:
 
 ```text
-[Browser User]
-      │
-      ▼
-[Cloudflare Pages CDN] ─── (Serves React Vite SPA bundle)
-      │
-      ▼
-[/api/configs/:config/events/:id]
-      │ (Pages Functions with R2 Binding)
-      ▼
-[Cloudflare R2 Bucket: particle-trace-data]
-      │
-      ├── colliderml-release-1/manifest.json
-      └── colliderml-release-1/ttbar_pu0/
-            ├── manifest.json
-            └── events/
-                  ├── 0.json.gz
-                  ├── 1.json.gz
-                  └── ...
+/api/health
+/api/manifest
+/api/configs
+/api/configs/ttbar_pu0/events?limit=10
+/api/configs/ttbar_pu0/events/0
+/data/ttbar_pu0/events/0.json
 ```
 
----
+The Worker name is configured in `wrangler.jsonc`; use the URL shown in the Cloudflare dashboard rather than assuming a particular account subdomain.
 
-## 1. Prerequisites
+## Free-tier scope
 
-1. Cloudflare account with Pages and R2 enabled.
-2. Node.js >= 20 and `pnpm` installed.
-3. Python >= 3.10 installed with virtual environment.
-4. Cloudflare Wrangler CLI:
-   ```bash
-   pnpm add -D wrangler
-   npx wrangler login
-   ```
+This setup uses static Worker assets plus small API responses. Cloudflare currently lists static asset requests as free and unlimited. The Free plan currently allows 100,000 Worker requests per day, 10 ms CPU per invocation, and 3,000 Workers Builds minutes per month. API calls count as Worker requests, so unusually high traffic or frequent builds can exceed those limits. Avoid adding paid bindings or external services if the project must remain on the free tier. Check current [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [Workers Builds limits](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) before increasing traffic or dataset size.
 
----
+## Dataset attribution
 
-## 2. Creating the Cloudflare R2 Bucket
+The included sample data is attributed to the **CERN ColliderML Release 1** dataset:
 
-Create the production and preview R2 buckets via the Wrangler CLI or Cloudflare dashboard:
-
-```bash
-# Create production bucket
-npx wrangler r2 bucket create particle-trace-data
-
-# Create preview bucket
-npx wrangler r2 bucket create particle-trace-data-preview
-```
-
-Verify that the buckets are created:
-
-```bash
-npx wrangler r2 bucket list
-```
-
----
-
-## 3. Configuring R2 API Tokens for Publishing
-
-To upload preprocessed event bundles from your machine or CI runner, generate an R2 S3-compatible API token in Cloudflare Dashboard:
-
-1. Navigate to **R2** ➔ **Manage R2 API Tokens** ➔ **Create API Token**.
-2. Permissions: **Admin Read & Write**.
-3. Note your:
-   - Account ID
-   - Access Key ID
-   - Secret Access Key
-   - Endpoint URL: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
-
-Copy `.env.example` to `.env` in the project root:
-
-```bash
-cp .env.example .env
-```
-
-Fill in your credentials:
-
-```ini
-R2_BUCKET_NAME=particle-trace-data
-R2_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-R2_ACCESS_KEY_ID=your_access_key_id
-R2_SECRET_ACCESS_KEY=your_secret_access_key
-R2_PREFIX=colliderml-release-1
-```
-
----
-
-## 4. Ingesting Events & Publishing to R2
-
-Use the Python pipeline CLI to ingest a selected range of collision events and upload them directly to R2:
-
-```bash
-# 1. Activate virtual environment
-source .venv/bin/activate
-
-# 2. Ingest and normalize collision events (e.g. 20 events from ttbar_pu0)
-python3 -m particle_trace.cli ingest \
-  --channel ttbar \
-  --pileup pu0 \
-  --events 20 \
-  --output-dir ./data/processed \
-  --compress
-
-# 3. Validate processed data integrity
-python3 -m particle_trace.cli validate --target-dir ./data/processed
-
-# 4. Publish to Cloudflare R2
-python3 -m particle_trace.cli publish \
-  --target-dir ./data/processed \
-  --bucket particle-trace-data \
-  --endpoint https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-```
-
----
-
-## 5. Building & Deploying the Pages Application
-
-### Local Verification with Wrangler
-
-Test the full application locally including Pages Functions and R2 simulation:
-
-```bash
-# Build frontend
-pnpm build
-
-# Run local Pages preview server
-npx wrangler pages dev apps/web/dist --compatibility-date=2024-11-01
-```
-
-### Deploying to Cloudflare Pages
-
-Deploy the build artifact to Cloudflare Pages:
-
-```bash
-# Direct CLI deploy
-npx wrangler pages deploy apps/web/dist --project-name=particle-trace
-```
-
-### Git Integration (Continuous Deployment)
-
-Alternatively, connect your GitHub repository to Cloudflare Pages:
-
-- **Build command:** `pnpm build`
-- **Build output directory:** `apps/web/dist`
-- **Root directory:** `/`
-- Under **Settings ➔ Functions ➔ R2 bucket bindings**, ensure `R2_BUCKET` is linked to `particle-trace-data`.
-
----
-
-## 6. Verifying Deployed API Endpoints
-
-Once deployed, verify that the API serves data and manifests correctly:
-
-```bash
-# Health check
-curl -i https://particle-trace.pages.dev/api/health
-
-# Top-level manifest
-curl -i https://particle-trace.pages.dev/api/manifest
-
-# Available configurations
-curl -i https://particle-trace.pages.dev/api/configs
-
-# Event listing
-curl -i https://particle-trace.pages.dev/api/configs/ttbar_pu0/events?limit=10
-
-# Single event bundle
-curl -i https://particle-trace.pages.dev/api/configs/ttbar_pu0/events/0
-```
-
----
-
-## 7. Updating the Processed Dataset
-
-To add more events or additional physics channels (e.g. `ttbar_pu200` or Higgs channels):
-
-1. Run `python3 -m particle_trace.cli ingest --channel <channel> --pileup <pu> --events <count> --output-dir ./data/processed`.
-2. Run `python3 -m particle_trace.cli publish --target-dir ./data/processed`.
-3. The API will dynamically serve the new events without requiring a redeployment of the frontend code.
+- [Dataset](https://huggingface.co/datasets/CERN/ColliderML-Release-1)
+- [Documentation](https://opendatadetector.github.io/ColliderML/)
+- License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
