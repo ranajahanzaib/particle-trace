@@ -242,4 +242,39 @@ describe("End-to-end scientific investigation workflow", () => {
     fireEvent.click(overviewTab);
     expect(screen.getByTitle("Export Particle JSON")).toBeInTheDocument();
   });
+
+  it("keeps the investigation usable when detector collections are empty", async () => {
+    vi.spyOn(dataRepository, "getEventBundle").mockResolvedValue({
+      ...mockEventBundle,
+      counts: { particles: 1, trackerHits: 0, calorimeterCells: 0, tracks: 0 },
+      particles: [mockEventBundle.particles[0]],
+      trackerHits: [],
+      calorimeterCells: [],
+      tracks: [],
+      indexes: {
+        trackerHitIndicesByParticleId: {},
+        caloCellIndicesByParticleId: {},
+        trackIndicesByMajorityParticleId: {},
+        childrenIdsByParentId: {},
+      },
+      diagnostics: [],
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Event Particles/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByText(/Top quark/i).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Tracker/i })[0]);
+    expect(screen.getByText(/No tracker measurements recorded/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Calorimeter/i })[0]);
+    expect(screen.getByText(/No calorimeter cell contributions recorded/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Tracks/i })[0]);
+    expect(screen.getByText(/No reconstructed tracks associated/i)).toBeInTheDocument();
+  });
 });
