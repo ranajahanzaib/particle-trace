@@ -81,17 +81,28 @@ def validate_track_hit_semantics(
             notes="Tracks contain empty hit_ids lists.",
         ), diagnostics
 
-    # Check bounds against hit array indices [0, num_hits - 1]
+    # Bounds alone are not enough to establish row-index semantics: small
+    # surface/channel identifiers can also happen to fall within this range.
+    # Cross-check candidate rows against each track's majority-truth particle.
     in_bounds = [hid for hid in all_hit_ids if 0 <= hid < num_hits]
     fraction_in_bounds = len(in_bounds) / len(all_hit_ids) if all_hit_ids else 0.0
+    matching_particle = sum(
+        1
+        for track in tracks
+        for hid in track.hit_ids
+        if 0 <= hid < num_hits
+        and tracker_hits[hid].particle_id == track.majority_particle_id
+    )
+    fraction_matching_particle = matching_particle / len(all_hit_ids)
 
-    if fraction_in_bounds < 0.95:
+    if fraction_in_bounds < 0.95 or fraction_matching_particle < 0.95:
         metadata = RelationshipMetadata(
             trackHitMappingStatus="unverified",
             notes=(
-                f"Track-hit mapping semantics are unverified: only {fraction_in_bounds:.1%} of track hit_ids "
-                f"fall within tracker hit indices [0, {num_hits - 1}]. hit_ids may represent hardware/detector "
-                f"sensor channels or internal Acts identifiers rather than row indices. "
+                f"Track-hit mapping semantics are unverified: {fraction_in_bounds:.1%} of track hit_ids "
+                f"are in tracker row bounds and {fraction_matching_particle:.1%} resolve to a hit "
+                f"associated with that track's majority truth particle. hit_ids may represent "
+                f"hardware/detector sensor channels or internal identifiers rather than row indices. "
                 f"Track-to-hit links are displayed as separate views without fabricated purity."
             ),
         )
@@ -104,10 +115,12 @@ def validate_track_hit_semantics(
         )
         return metadata, diagnostics
 
-    # If bounds match, verify consistency with majority particle
     metadata = RelationshipMetadata(
         trackHitMappingStatus="verified_row_indices",
-        notes="Track hit_ids verified as 0-indexed tracker hit array positions.",
+        notes=(
+            "Track hit_ids verified as 0-indexed tracker hit array positions: IDs are in row bounds "
+            "and at least 95% resolve to hits associated with each track's majority truth particle."
+        ),
     )
     diagnostics.append(
         DiagnosticItem(

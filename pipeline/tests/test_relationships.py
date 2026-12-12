@@ -166,6 +166,23 @@ def test_validate_track_hit_semantics():
     meta_valid, _ = validate_track_hit_semantics(tracker_hits, tracks_valid)
     assert meta_valid.trackHitMappingStatus == "verified_row_indices"
 
+    # In-range ids alone are not enough: candidate rows must agree with the
+    # track's majority-truth particle association.
+    tracks_mismatched = [
+        TrackRecord(
+            track_id=1,
+            majority_particle_id="other",
+            d0=0.0,
+            z0=0.0,
+            phi=0.0,
+            theta=1.0,
+            qop=0.1,
+            hit_ids=[0, 1, 2, 3],
+        )
+    ]
+    meta_mismatched, _ = validate_track_hit_semantics(tracker_hits, tracks_mismatched)
+    assert meta_mismatched.trackHitMappingStatus == "unverified"
+
     # Out of bounds hit_ids (representing Acts surface / hardware channels)
     tracks_unverified = [
         TrackRecord(

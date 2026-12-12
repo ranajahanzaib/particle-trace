@@ -25,6 +25,8 @@ All representations remain synchronized in real time: selecting a particle anywh
 
 In CERN ColliderML Release 1, `particle_id`, `parent_id`, and `majority_particle_id` are unsigned 64-bit integers. Because standard JavaScript IEEE-754 double precision floats can only safely represent integers up to $2^{53} - 1$ ($9,007,199,254,740,991$), large 64-bit identifiers risk silent bit truncation.
 
+Real ingestion preserves the selected particle table as provided. Parent IDs absent from that table remain unresolved and are surfaced as `ORPHAN_PARENT_REFERENCE` diagnostics; the pipeline does not synthesize missing ancestors. Track `hit_ids` are treated as row indices only when at least 95% are in bounds and resolve to tracker hits associated with each track's `majority_particle_id`. This cross-check was satisfied by one sampled `ttbar_pu0` event and is not a guarantee for every dataset configuration.
+
 **Architectural decision:** The pipeline normalizes all particle identifiers, parent links, and majority particle IDs to **decimal strings** in serialized JSON bundles. String-based equality comparisons are enforced throughout frontend lookups.
 
 Composite entity identity is scoped to the collision event:

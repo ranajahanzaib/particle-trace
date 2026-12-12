@@ -1,6 +1,7 @@
 """Command-line interface for Particle Trace pipeline."""
 
 import argparse
+import gzip
 import json
 import logging
 from pathlib import Path
@@ -116,7 +117,8 @@ def validate_command(args: argparse.Namespace) -> int:
 
     for ef in event_files:
         try:
-            with open(ef, "r", encoding="utf-8") as f:
+            opener = gzip.open if ef.name.endswith(".gz") else open
+            with opener(ef, "rt", encoding="utf-8") as f:
                 data = json.load(f)
             bundle = EventBundle.model_validate(data)
 
